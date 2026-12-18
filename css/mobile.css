@@ -73,6 +73,8 @@
   .room-actions { gap: 8px; width: 100%; max-width: 420px; }
   .room-actions .btn { flex: 1 1 42%; }
 
+  /* ---------- skill draft ---------- */
+
   /* ---------- table top bar ---------- */
   .table-topbar {
     padding: calc(env(safe-area-inset-top, 0px) + 4px) 8px 4px;
@@ -85,6 +87,7 @@
   .scoreboard .lbl { font-size: 0.6rem; }
   .scoreboard .val { font-size: 1rem; }
   .goal-chip { margin-left: 5px; padding: 3px 6px; font-size: 0.65rem; white-space: nowrap; }
+  #btn-view-skills { font-size: 0.7rem; padding: 6px 8px; border-radius: 14px; }
   .topbar-actions { gap: 4px; }
   #btn-dissolve-room { font-size: 0.68rem; padding: 6px 8px; border-radius: 14px; white-space: nowrap; }
 
@@ -139,12 +142,12 @@
 
   .center-prompt { top: 46%; max-width: 62%; }
   .center-prompt .msg { font-size: 0.8rem; }
-  .discard-pile { left: 12%; top: 56%; width: 26px; height: 36px; }
-  .discard-pile span { top: 40px; font-size: 0.55rem; }
 
+  /* ---------- bottom seat: skills row, actions, scrollable hand ---------- */
   .seat-bottom { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
   .seat-bottom > .played-area { min-height: 32px; flex-wrap: wrap; }
   .bottom-row { flex-direction: column; align-items: stretch; gap: 4px; width: 100%; }
+  /* Keep the fourth (my own) seat visible as a compact chip above my skills. */
   .bottom-row > .player-badge {
     display: flex;
     order: -2;
@@ -228,7 +231,6 @@
     border-radius: 999px;
   }
   #tribute-hint { font-size: 0.66rem; margin-top: 4px !important; }
-  .discard-pile { display: none; }
   .seat-bottom > .played-area { min-height: 26px; }
   .action-bar { min-height: 36px; }
   .hand-groups { padding-top: 8px; padding-bottom: 6px; }

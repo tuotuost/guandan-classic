@@ -265,7 +265,15 @@
   /* Seats: teammates top-centre, opponents at 27% height, cards beside them. */
   .seat { gap: calc(4 * var(--s)); }
   /* 固定宽度：队友出牌张数变化时 .seat 不会再被撑宽，
+     否则 left:50%+translateX(-50%) 会带着绝对定位的技能图标一起左右漂。 */
+  .seat-top {
+    top: calc(8 * var(--s)); left: 50%; transform: translateX(-50%);
+    width: calc(249 * var(--s));
+  }
   /* Keep 队友's played cards above the action-bar band (y=248..322).
+     .seat-top 固定 249*s 宽防止技能图标漂移，出牌区不能因此换行：
+     nowrap + 不压缩牌面，牌多时由 justify-content:center 居中溢出显示。 */
+  .seat-top .played-area { min-height: calc(92 * var(--s)); max-height: calc(92 * var(--s)); flex-wrap: nowrap; }
   .played-area > .card { flex: 0 0 auto; }
   .seat-left { left: calc(12 * var(--s)); top: calc(205 * var(--s)); flex-direction: row; align-items: flex-start; }
   .seat-right { right: calc(12 * var(--s)); top: calc(205 * var(--s)); flex-direction: row-reverse; align-items: flex-start; }
@@ -283,7 +291,6 @@
   /* 进贡/还贡：中央提示下移，避开队友头像下方那一摞「进贡中/还贡中」提示 */
   #screen-table.tribute-phase .prompt-stack { transform: translateX(-50%) translateY(calc(80 * var(--s))); }
   .center-prompt .msg { font-size: calc(15 * var(--s)); }
-  .discard-pile { top: 62%; left: 90%; width: calc(38 * var(--s)); height: calc(52 * var(--s)); }
 
   /* Hand wall: bottom aligned at y=665 (85px from the bottom of the canvas). */
   .seat-bottom {
@@ -434,6 +441,7 @@
     border-width: calc(2 * var(--s));
   }
 
+  /* Bottom-right tool bar and skill chips; bottom-centre suit legend. */
   .tool-bar {
     position: fixed;
     right: calc(10 * var(--s));
@@ -690,6 +698,15 @@
   .hud-timer[data-timer-pos="top"] { left: calc(756 * var(--s)); top: calc(19 * var(--s)); }
   .hud-timer[data-timer-pos="left"] { left: calc(127 * var(--s)); top: calc(215 * var(--s)); }
   .hud-timer[data-timer-pos="right"] { left: calc(1086 * var(--s)); top: calc(215 * var(--s)); }
+  /* 进贡中/还贡中提示：按四家 HUD 与技能图标实测定位。
+     top=队友原来「剩X张」的位置（头像正下方，避开左侧技能图标）；
+     left/right=左右两家名称框正下方，right 用 right 定位避免窄视口被裁；
+     bottom=自己技能图标上方，不压技能。 */
+  .tribute-badge {
+    position: absolute;
+    width: calc(176 * var(--s)); height: calc(59 * var(--s));
+    object-fit: contain; pointer-events: none; z-index: 7;
+  }
   .tribute-badge[data-tribute-pos="top"] { left: calc(50% - 110 * var(--s)); top: calc(106 * var(--s)); }
   .tribute-badge[data-tribute-pos="left"] { left: calc(12 * var(--s)); top: calc(380 * var(--s)); }
   .tribute-badge[data-tribute-pos="right"] { right: calc(12 * var(--s)); left: auto; top: calc(380 * var(--s)); }
@@ -788,9 +805,12 @@
      （黑框绝对 124,652,117x98 → 底 750；标识 86x32 → 249,718） */
   .bottom-row > .player-badge .hud-remain { left: calc(206 * var(--s)); top: calc(45 * var(--s)); }
 
+  /* ===== Skill panels: 参考布局，圆形图标 + 下方「技能N」标签 =====
      不按像素精量，按参考图大致比例取 60 见方、两个横排(132 宽)；
+     justify-content:center 保证只有一个技能时也居中，不会贴边。 */
   /* 生成的透明圆形徽章：按钮本身不画底色/描边/投影，避免方形白底或多余背景 */
   /* 次数底板也是同风格圆形透明图，数字/∞ 保持实时文字 */
+  /* 队友右侧有其它 UI 遮挡，技能改到头像左侧并垂直居中 */
   /* 两名对手与我方按参考图放在各自头像上方 */
 
   /* Centre action strip from 「不出/闹钟/ok」: real blue/orange pills with the
@@ -945,6 +965,22 @@
     left: auto;
     top: auto;
     transform: none;
+    display: none; /* 只保留技能相关提示框，普通中央消息板不再显示 */
+    align-items: center;
+    justify-content: center;
+    width: max-content;
+    min-width: calc(515 * var(--s));
+    min-height: calc(80 * var(--s));
+    max-width: calc(1000 * var(--s));
+    padding: calc(10 * var(--s)) calc(36 * var(--s));
+    box-sizing: border-box;
+    white-space: nowrap;
+    text-align: center;
+    pointer-events: none;
+  }
+  /* 主提示框只在消息变化时淡入，2 秒后淡出；隐藏时用 visibility 保留占位，
+     下方技能提示不会因主框消失而跳位。 */
+  .center-prompt {
     opacity: 0;
     visibility: hidden;
     transition: opacity .35s ease, visibility 0s linear .35s;
@@ -974,6 +1010,7 @@
     text-shadow: 0 calc(2 * var(--s)) calc(3 * var(--s)) #000, 0 0 calc(6 * var(--s)) #000;
   }
 
+  /* 「1011:13941 Group 77503」 room info, but live: 技能 instead of 经典,
      and the room number comes from state.roomId on every render. Text metrics
      come from the two TEXT nodes: 20px, black @25%, line-height 22.89px;
      「复制」 keeps the teal underline from Line 46 (1011:13944). */
@@ -995,10 +1032,13 @@
   }
   .room-info-copy { border-bottom: calc(1 * var(--s)) solid #006d64; }
 
-  /* 弃牌库、分数、背景里的级牌标签都不要；牌面自身的 .level-mark 保留。
      Only the display plates are removed — no play/hand DOM is touched. */
 
   /* Message lane: the marquee plate (y=120..180) and the action buttons
+     (y=248..322) must never have a toast or skill banner drawn over them.
+     The skill banner duplicates `state.message` already shown in the marquee,
+     so on the desktop canvas it is display-only and hidden. */
+  .center-prompt { z-index: 4; }
   .toast {
     top: calc(188 * var(--s));
     padding: calc(6 * var(--s)) calc(18 * var(--s));
@@ -1006,10 +1046,12 @@
     font-size: calc(15 * var(--s));
     z-index: 9;
   }
+  /* Skill gain/transfer flying cards were z-index 60 and staged at .72/.38 of
      the felt, i.e. right on top of 出牌 and under the marquee. Keep the demo,
      but paint it below every HUD layer so nothing overlaps the controls. */
   .card-effects-layer { z-index: 2; }
 
+  /* 使用技能后的提示：与弱提示框同样的蓝底板、同样的 60% 不透明度、
      同样的 30px 白字和同样的自适应规则，由 .prompt-stack 排在提示框正下方。
      JS 仍写 inline left/top 供其他视口使用，桌面端改回 auto 交给消息栈布局。 */
   .card-effect-label {
@@ -1144,6 +1186,7 @@
   /* 旧的「icon_牌型动画」小徽章 + 组下方标签已废弃；牌型标识改为 315:3360
      的竖排底板，直接叠在牌组最后一张牌上，牌墙不再需要为标签抬高。 */
 
+  /* ===== 弹窗 / 开局技能选择界面：Figma「界面/弹窗」35:11644 =====
      干净底板 2238:6715、装饰光斑 2238:6716、顶部条 2238:6796、
      标题装饰 2173:1817/1819、关闭 2238:6767、全屏 bg_窄屏 188:4593。
      标题/正文/选项文字全部仍是实时 DOM，不用烘焙文字的整组件。 */
@@ -1154,17 +1197,30 @@
   /* 透明浮层：只有面板接收点击，下面的牌桌、手牌与理牌按钮照常可交互 */
   /* 标题贴顶，顶部不留 padding；下方自适应布局会再次显式声明同样的 padding */
 
+  /* 边看牌局边选技能：牌桌和手牌常显，选择面板是顶部的一条宽扁浮层。
      加长到 1240、高度压到 286，顶边贴页面最顶部 y=0，底边 y=286 不遮挡 y≈363 起的手牌与理牌区。 */
   /* 标题贴弹窗最顶部；字体仍用原来的弹窗标题样式，不用粗黑体描边艺术字。 */
+  /* 闹钟换成「小鸡计时器」1008:52314，紧贴选择技能组弹窗底边下方居中；
+     面板高度自适应时由 renderSkillPick() 用实际底边覆盖 top。 */
   /* 三选一：三张卡均分 1240 面板内容宽（385×3 + 18×2 = 1191） */
+  /* 状态文案回到三张技能卡下方的中间（内容流内，不绝对定位） */
 
+  /* 技能查看 / 本局技能组弹窗：顶部标题区固定，下面内容区独立滚动。
      内容滚上来被裁在内容区内，不会进入顶部红框区域；滚动条不显示。 */
 
+  /* 查看技能组：每条技能「圆形图标 + 描述 + 蓝色剩余次数」，左对齐、随文字自适应 */
+  /* 技能描述通用高亮：主动红 / 被动蓝 / 牌型「」与点数【】加粗 / 数量黄 / 次数紫 */
   /* 桌面主题的选组卡片是浅色渐变，牌型/点数用深色加粗 */
+  /* 局内使用技能界面：描述区(标题) / 使用区(卡牌·座位·选项) / 按钮区
      是三条独立的 flex 行，标题换行或卡牌变多时弹窗高度自适应、互不重叠。
      取消按钮换成蓝色的 btn-blue.png（原先白字在浅色底板上看不清）。
+     顶部不再留 padding：标题文字像技能查看弹窗那样直接贴在弹窗最顶端。 */
+  /* 标题贴顶：底板 .skill-confirm-box 的第一层背景就是 Figma 标题条
      popup-titlebar.png（淡蓝紫渐变 + 细线），与下方白色 popup-plate 使用区
      颜色不同；这里不再重复叠一张压扁的标题条，文字直接落在原生标题条里，
+     和技能查看弹窗「小圣（自己）· 技能组1」的贴顶大标题同一口径。
+     标题区高度对齐标题条，保证使用区从标题条下沿开始、不被渐变压住。 */
+  /* 长描述只按长度微调字号，仍明显大于正文，且两个技能提示口径一致 */
   /* 自适应使用区：内容太多时只在自己内部滚动，不会把按钮区挤出弹窗 */
   /* 确认弹窗里的选中卡不再上移 14px 压到标题；tiny 卡的文字按卡尺寸缩小，
      否则 20/22px 的 rank/suit 会从 36×50 的卡里溢出来叠在牌面上。 */
@@ -1201,6 +1257,22 @@
     padding: calc(4 * var(--s)) calc(16 * var(--s));
     cursor: default;
   }
+  /* 顶栏「详情」右方的玩法教学入口：Figma 598:5561 书本 icon + 实时文字 */
+  .lobby-tutorial {
+    display: inline-flex; align-items: center; gap: calc(6 * var(--s));
+    border: 0; border-radius: calc(20 * var(--s));
+    background: rgba(255,255,255,.18); color: #fff;
+    font: 400 calc(17 * var(--s)) var(--font-popup-text);
+    padding: calc(4 * var(--s)) calc(14 * var(--s)) calc(4 * var(--s)) calc(8 * var(--s));
+    cursor: pointer;
+  }
+  .lobby-tutorial:hover { background: rgba(255,255,255,.28); }
+  .lobby-tutorial img {
+    width: calc(24 * var(--s)); height: calc(28 * var(--s));
+    object-fit: contain; flex: 0 0 auto;
+  }
+  /* 玩法教学弹窗：与技能查看弹窗同款干净底板，文字全部实时 DOM */
+  /* 教学关只留一个「开始教学关」按钮：Figma btn_dj_lan 蓝胶囊（assets/btn-blue.png），
      尺寸收敛到大厅按钮量级（196×78*s，贴合素材 202:81 原比例），不再用放大的黄/蓝双按钮；下面只配一行小字 */
   /* 标题置顶后正文往下让一点，不贴着金色装饰 */
   .lobby-detail::before {

@@ -23,6 +23,7 @@
   /* Figma「界面/弹窗」35:11644 的标题/正文字体；字体文件未随稿提供，本机装有则生效，否则回退系统黑体 */
   --font-popup-title: "FZZhengHeiS-EB-GB", "MF FangHei", "FZLanTingHeiS-EB-GB", "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-popup-text: "FZLanTingHeiS-DB1-GBK", "FZLanTingHei-DB-GBK", "PingFang SC", "Microsoft YaHei", sans-serif;
+  /* 教学关 Figma「新手教学」气泡按 1624×750 设计像素缩放，独立于 --s 的桌面断点 */
   --ts: clamp(0.5px, min(0.07496vw, 0.13333vh), 2px);
 }
 
@@ -411,6 +412,7 @@ html, body {
 }
 
 .center-prompt {
+  /* 中央消息板内容重复、频繁弹出，整块下线；技能相关提示仍走 .prompt-stack */
   display: none;
   position: absolute;
   left: 50%; top: 42%;
@@ -715,6 +717,9 @@ html, body {
 }
 .status-dot.off { background: #f44336; }
 
+/* ========== SKILL PICK ========== */
+
+/* ========== SKILL ICONS / BANNER / PANELS ========== */
 .points-row {
   display: inline-flex;
   align-items: center;
@@ -743,10 +748,14 @@ html, body {
 }
 .bottom-row .hand-area { flex: 1; min-width: 0; }
 
+
+
 @keyframes bannerIn {
   from { opacity: 0; transform: translate(-50%, -6px); }
   to { opacity: 1; transform: translate(-50%, 0); }
 }
+
+
 
 .table-screen { position: relative; }
 
@@ -765,6 +774,7 @@ html, body {
   .bottom-row { gap: 6px; }
 }
 
+/* Skill card gain/discard/transfer demonstration, independent of game timers. */
 .card-effects-layer {
   position: fixed;
   inset: 0;
@@ -801,15 +811,15 @@ html, body {
 @media (prefers-reduced-motion: reduce) {
   .card.just-gained { animation: none; outline: 2px solid var(--gold); }
 }
+/* Viewing is independent of whether a skill can be activated. */
+#btn-view-skills { flex-shrink: 0; white-space: nowrap; }
 @media (max-width: 700px) {
+  #btn-view-skills { font-size: .75rem; padding: 6px 8px; }
   .table-topbar { gap: 6px; padding: 6px 8px; }
   .table-topbar .goal-chip { margin-left: 6px; padding: 4px 6px; font-size: .7rem; }
   .table-topbar .scoreboard .col { min-width: 42px; padding: 4px 8px; }
 }
 /* Visual sink only: discarded cards never re-enter the dealing deck. */
-.discard-pile { position: absolute; left: 82%; top: 69%; transform: translate(-50%,-50%); width: 38px; height: 52px; border: 1px solid var(--gold-dark); border-radius: 5px; background: repeating-linear-gradient(45deg, #182d44, #182d44 4px, #213d55 4px, #213d55 8px); box-shadow: 3px 3px 0 #102336, 5px 5px 0 rgba(0,0,0,.25); z-index: 1; pointer-events: none; }
-.discard-pile span { position: absolute; top: 58px; left: 50%; transform: translateX(-50%); white-space: nowrap; color: var(--gold); font-size: .7rem; }
-@media (max-width: 700px) { .discard-pile { width: 28px; height: 40px; left: 84%; } .discard-pile span { top: 44px; font-size: .6rem; } }
 
 /* ========== MOBILE RECONNECT STATUS (all viewports) ========== */
 .reconnect-banner {
@@ -840,6 +850,9 @@ html, body {
   animation: reconnectPulse 1s ease-in-out infinite alternate;
 }
 @keyframes reconnectPulse { from { opacity: .3; } to { opacity: 1; } }
+
+/* ================= 技能教学关（Figma 778:28289 分层素材 + 实时 DOM 文字） ================= */
+/* 单个「开始教学关」：Figma btn_dj_lan 蓝胶囊（带两端箭头），文字实时 DOM */
 
 /* 引导气泡：780:32516 的六个干净图层按原绝对坐标叠放，文字另走 DOM */
 .gb-plate { left: calc(18 * var(--ts)); top: calc(13 * var(--ts)); width: calc(589 * var(--ts)); height: calc(130 * var(--ts)); }
@@ -876,6 +889,7 @@ html, body {
 
 /* 高亮框：Figma 780:32541 黄框 + 780:32544 呼吸光 + 780:32543 手套；
    box-shadow 在框外铺一层暗色，等价于 Figma 780:32513 的挖空遮罩，不挡任何点击。 */
+@keyframes tutorialBreath { from { opacity: .45; transform: scale(.88); } to { opacity: 1; transform: scale(1.12); } }
 
 /* 场间过渡：拿到头游不弹小结算，只用气泡汇报成绩，点一下就发下一场残局 */
 /* 过渡期间绝不露小结算：头游之后要么下一场残局，要么三场打完的大结算 */
@@ -883,8 +897,11 @@ html, body {
 @media (max-width: 700px) {
 }
 
+/* ===== 教学关强引导：目标牌发光 + 交互锁定 ===== */
 /* 要求点击的那张牌：金色呼吸框（没有现成特效，按 Figma 高亮框的黄色口径做一个） */
+@keyframes tutorialCardPulse { from { filter: brightness(1); } to { filter: brightness(1.16); } }
 /* 锁定期：除白名单元素外，鼠标给出不可点的反馈（真正的拦截在捕获阶段做） */
 /* 锁定期把「不能点的牌/按钮」压暗，玩家一眼看出只有发光牌与配置按钮可用 */
 
+/* 技能描述通用高亮（桌面主题另有 figma-theme.css 的同名规则，此处为小屏/兜底） */
 /* 深色选组卡片（无桌面主题时）上的牌型/点数改为浅色加粗 */
