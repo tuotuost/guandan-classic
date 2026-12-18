@@ -88,7 +88,7 @@ export function renderLobby(rooms, { connected }) {
     card.className = 'room-card';
     card.innerHTML = `
       <div class="room-card-head">
-        <span class="room-card-title">房间 技能 · 过${escapeHtml(r.goal || 'A')}</span>
+        <span class="room-card-title">房间 经典 · 过${escapeHtml(r.goal || 'A')}</span>
         <button class="room-card-detail" type="button" title="详情">详情</button>
         <span class="room-card-count">${r.count}/4</span>
       </div>

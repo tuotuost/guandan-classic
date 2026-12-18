@@ -689,7 +689,6 @@ function hideReconnect() {
 
 /** A resumed snapshot is authoritative; drop stale local selections/animations. */
 function resetOnlineView() {
-  cardEffects.reset(ui);
   ui.selected = new Set();
   ui.groups = null;
   ui.arrangeMode = 'none';
@@ -705,7 +704,6 @@ function wireNet() {
   net.on('room_update', (msg) => {
     mode = 'online';
     if (msg.resumed) resetOnlineView();
-    cardEffects.reset(ui);
     state = msg.state;
     state.localSeat = msg.localSeat ?? state.localSeat;
     ui.arrangeMode = 'none';
