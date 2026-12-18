@@ -171,7 +171,12 @@ const server = http.createServer((req, res) => {
       res.writeHead(404); res.end('Not found'); return;
     }
     const ext = path.extname(filePath);
-    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+    // 页面/CSS/JS 还在迭代，禁止浏览器启发式缓存；强刷或普通刷新都必须拿到最新文件。
+    const noStore = ['.html', '.css', '.js', '.mjs'].includes(ext);
+    res.writeHead(200, {
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      ...(noStore ? { 'Cache-Control': 'no-store, must-revalidate' } : {}),
+    });
     res.end(data);
   });
 });
