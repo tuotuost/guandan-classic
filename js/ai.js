@@ -270,9 +270,9 @@ export function aiChooseTribute(hand, levelRank) {
   return pool.slice().sort((a, b) => tributeStrength(b, levelRank) - tributeStrength(a, levelRank))[0];
 }
 
-/** Return tribute: lowest among legal 3–10 cards. */
+/** Return tribute: lowest among legal 2–10 non-level cards. */
 export function aiChooseReturnTribute(hand, levelRank) {
-  const legal = legalReturnTributeCards(hand);
+  const legal = legalReturnTributeCards(hand, levelRank);
   const pool = legal.length ? legal : hand;
   return pool.slice().sort((a, b) => {
     const va = RANK_VALUE[a.rank] ?? 99;

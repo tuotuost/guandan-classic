@@ -1,13 +1,15 @@
 {
-  "name": "guandan-demo",
+  "name": "guandan-classic",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Traditional Guandan (掼蛋) playable demo — lobby, arrange, AI, multiplayer",
+  "description": "Classic Guandan (过A) playable demo — lobby, arrange, AI, multiplayer",
   "scripts": {
     "start": "node server/server.js",
     "server": "node server/server.js",
-    "test:ai": "node scripts/ai-smoke.mjs"
+    "test": "npm run test:ai",
+    "test:ai": "node scripts/ai-smoke.mjs",
+    "test:name:lan": "node scripts/name-lan-smoke.mjs"
   },
   "dependencies": {
     "ws": "^8.18.0"

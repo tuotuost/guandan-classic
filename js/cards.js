@@ -86,6 +86,21 @@ export function sortHand(cards, levelRank) {
   return cards.slice().sort((a, b) => sortKey(a, levelRank) - sortKey(b, levelRank));
 }
 
+/** 牌库自带的牌力口径：一手牌的 sortKey 总和，用来比较四家谁发到的牌最差。 */
+export function handStrength(cards, levelRank) {
+  return (cards || []).reduce((sum, c) => sum + sortKey(c, levelRank), 0);
+}
+
+/** 本局首出 = 发到的牌最差的一家（总牌力最低）；平手时取座位号小的。 */
+export function weakestHandSeat(hands, levelRank) {
+  let seat = 0, weakest = Infinity;
+  for (let i = 0; i < 4; i++) {
+    const score = handStrength(hands?.[i], levelRank);
+    if (score < weakest) { weakest = score; seat = i; }
+  }
+  return seat;
+}
+
 export function cloneCard(c) {
   return { ...c };
 }
@@ -133,16 +148,24 @@ export function legalTributeCards(hand, levelRank) {
 }
 
 /**
- * 还贡: only ranks 3–10 (value ≤ 10), not 2 / J / Q / K / A / jokers.
- * Level cards / wilds only if their face rank is in 3–10.
+ * 还贡：只能还 2–10 的牌（2 也可以，不是 3–10），且不能还级牌 / 逢人配
+ * （即当前级牌点数的任意花色，含红桃级牌 wild）与大小王。
  */
-const RETURN_TRIBUTE_RANKS = new Set(['3', '4', '5', '6', '7', '8', '9', '10']);
+const RETURN_TRIBUTE_RANKS = new Set(['2', '3', '4', '5', '6', '7', '8', '9', '10']);
 
-export function isLegalReturnTributeCard(card) {
+export function isLegalReturnTributeCard(card, levelRank) {
   if (!card || card.isJoker || card.suit === 'BJ' || card.suit === 'SJ') return false;
-  return RETURN_TRIBUTE_RANKS.has(card.rank);
+  if (!RETURN_TRIBUTE_RANKS.has(card.rank)) return false;
+  // 级牌（含逢人配）不能还，否则等于把主牌送回去。
+  if (levelRank && isLevelCard(card, levelRank)) return false;
+  return true;
 }
 
-export function legalReturnTributeCards(hand) {
-  return hand.filter(isLegalReturnTributeCard);
+export function legalReturnTributeCards(hand, levelRank) {
+  return hand.filter((c) => isLegalReturnTributeCard(c, levelRank));
+}
+
+/** 双大王抗贡：进贡方任意一家抓到两张大王，本局就不用进贡还贡。 */
+export function hasDoubleBigJoker(hand) {
+  return (hand || []).filter((c) => c.suit === 'BJ' || c.rank === 'BJ').length >= 2;
 }

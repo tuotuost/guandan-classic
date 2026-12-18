@@ -12,12 +12,21 @@ import { WebSocketServer } from 'ws';
 import {
   createInitialState, addPlayer, addAI, fillAI, startHand, playCards, pass,
   submitTribute, submitReturnTribute, runAITurn, runAITribute, rematchSameRoom,
-  publicState, PHASE, cloneState,
+  publicState, PHASE, cloneState, startMatch,
+  markRematchReady, allRematchReady, maybeFinishHand, runHostedTribute,
 } from '../js/game.js';
+import {aiChoosePlay} from '../js/ai.js';
+import {createTurnClock, syncTurnClock, createAIClock, aiWaitForState} from '../js/timing.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(path.join(__dirname, '..'));
 const PORT = Number(process.env.PORT || 3080);
+/**
+ * A phone may lose its socket while the screen is locked or Wi-Fi is switching.
+ * Keep the seat for this long before releasing it. Overridable for tests.
+ */
+const RECONNECT_GRACE_MS = Number(process.env.RECONNECT_GRACE_MS || 90000);
+const LOBBY_GRACE_MS = Number(process.env.LOBBY_GRACE_MS || 15000);
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -34,12 +43,20 @@ const MIME = {
 const rooms = new Map();
 /** playerId -> ws */
 const sockets = new Map();
+/** playerId -> grace timer, while a disconnected phone may still reclaim its seat */
+const leaveTimers = new Map();
 
 function createRoomId() {
   let id;
   do { id = String(Math.floor(100000 + Math.random() * 900000)); }
   while (rooms.has(id));
   return id;
+}
+
+/** Nickname supplied with create/join wins over the one registered at socket open. */
+function seatName(raw, fallback) {
+  const name = typeof raw === 'string' ? raw.trim().slice(0, 12) : '';
+  return name || fallback;
 }
 
 function roomPublic(room) {
@@ -66,6 +83,10 @@ function send(ws, obj) {
 }
 
 function sendState(room) {
+  // 广播前统一过一遍名次/双上不变量，任何动作路径漏掉判定都不会让对局继续。
+  room.state = maybeFinishHand(room.state);
+  room.turnClock ||= createTurnClock();
+  syncTurnClock(room.state, room.turnClock);
   for (const [seat, pid] of room.seatPlayers.entries()) {
     const ws = sockets.get(pid);
     if (!ws) continue;
@@ -89,34 +110,48 @@ function findSeat(room, playerId) {
   return -1;
 }
 
+/** One scheduler per room: AI delays plus server-authoritative human timeouts. */
 function pumpAI(room) {
   clearTimeout(room.aiTimer);
-  const tick = () => {
-    let s = room.state;
-    if (s.phase === PHASE.SETTLE || s.phase === PHASE.LOBBY) return;
-
-    if (s.phase === PHASE.TRIBUTE || s.phase === PHASE.RETURN_TRIBUTE) {
-      const before = JSON.stringify(s);
-      s = runAITribute(s);
-      if (JSON.stringify(s) !== before) {
-        room.state = s;
-        sendState(room);
-      }
-      // continue if still tribute and AI left
-      room.aiTimer = setTimeout(tick, 400);
-      return;
-    }
-
-    if (s.phase === PHASE.PLAY) {
-      const p = s.seats[s.currentSeat];
-      if (p?.isAI) {
-        room.state = runAITurn(s);
-        sendState(room);
-        room.aiTimer = setTimeout(tick, 500);
-      }
-    }
+  room.turnClock ||= createTurnClock();
+  room.aiClock ||= createAIClock();
+  const s = room.state;
+  syncTurnClock(s, room.turnClock);
+  if (s.phase === PHASE.SETTLE || s.phase === PHASE.LOBBY) {
+    aiWaitForState(s, room.aiClock);
+    return;
+  }
+  const aiDelay = aiWaitForState(s, room.aiClock);
+  let delay = aiDelay;
+  let action = aiDelay == null ? null : 'ai';
+  const atDeadline = (deadline, kind) => {
+    if (deadline == null) return;
+    const remaining = Math.max(0, deadline - Date.now());
+    if (delay == null || remaining < delay) {delay = remaining; action = kind;}
   };
-  room.aiTimer = setTimeout(tick, 500);
+  if ([PHASE.TRIBUTE, PHASE.RETURN_TRIBUTE].includes(s.phase)) atDeadline(s.tributeDeadline, 'tribute-timeout');
+  else if (s.phase === PHASE.PLAY && !s.seats[s.currentSeat]?.isAI) atDeadline(s.turnDeadline, 'turn-timeout');
+  if (delay == null) return;
+  room.aiTimer = setTimeout(() => {
+    if (!rooms.has(room.id)) return;
+    let current = room.state;
+    if (action === 'tribute-timeout') {
+      current = runHostedTribute(current);
+    } else if (action === 'turn-timeout') {
+      const seat = current.currentSeat;
+      const prev = current.lastComboSeat === seat ? null : current.lastCombo;
+      const choice = aiChoosePlay(current.hands[seat], prev, current.bankLevel, {seat, lastComboSeat: current.lastComboSeat});
+      const result = choice.action === 'pass' ? pass(current, seat) : playCards(current, seat, choice.cards);
+      current = result.state;
+    } else if ([PHASE.TRIBUTE, PHASE.RETURN_TRIBUTE].includes(current.phase)) {
+      current = runAITribute(current);
+    } else {
+      current = runAITurn(current);
+    }
+    room.state = current;
+    sendState(room);
+    pumpAI(room);
+  }, delay);
 }
 
 const server = http.createServer((req, res) => {
@@ -153,9 +188,18 @@ wss.on('connection', (ws) => {
 
     if (msg.type === 'hello') {
       playerId = msg.playerId;
-      playerName = msg.name || playerName;
+      playerName = seatName(msg.name, playerName);
+      // Supersede an older live socket for this same playerId (duplicate tab).
+      const previous = sockets.get(playerId);
+      if (previous && previous !== ws && previous.readyState === 1) {
+        try { previous.close(); } catch {}
+      }
       sockets.set(playerId, ws);
+      cancelLeave(playerId);
+      restoreConnection(playerId);
       broadcastLobby();
+      // A resumed phone whose room has already gone should return to the lobby.
+      if (msg.resume) resumePlayer(playerId, ws);
       return;
     }
     if (!playerId) return;
@@ -166,6 +210,7 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.type === 'create_room') {
+      playerName = seatName(msg.name, playerName);
       leaveCurrent(playerId);
       const id = createRoomId();
       const state = createInitialState({ roomId: id });
@@ -187,6 +232,7 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.type === 'join_room') {
+      playerName = seatName(msg.name, playerName);
       const room = rooms.get(String(msg.roomId));
       if (!room) return send(ws, { type: 'error', message: '房间不存在' });
       if (room.state.phase !== PHASE.LOBBY) return send(ws, { type: 'error', message: '对局已开始' });
@@ -218,13 +264,14 @@ wss.on('connection', (ws) => {
       const room = roomOf(playerId);
       if (!room) return;
       const seat = findSeat(room, playerId);
-      if (seat !== 0) return send(ws, { type: 'error', message: '仅房主可开始' });
+      // 房主可能已转移（原房主离房），按 isHost 判定而不是固定座位 0。
+      if (!room.state.seats[seat]?.isHost) return send(ws, { type: 'error', message: '仅房主可开始' });
       room.state = fillAI(room.state);
       // map bot seats
       room.state.seats.forEach((p, i) => {
         if (p?.isAI) room.seatPlayers.set(i, p.id);
       });
-      room.state = startHand(room.state);
+      room.state = startMatch(room.state);
       sendState(room);
       broadcastLobby();
       pumpAI(room);
@@ -257,16 +304,52 @@ wss.on('connection', (ws) => {
       return;
     }
 
-    if (msg.type === 'rematch') {
+    // 过A总结算的「再来一局」：整局从头开始（级数/分数/统计清零），不需要四家准备。
+    if (msg.type === 'new_match') {
       const room = roomOf(playerId);
-      if (!room) return;
+      if (!room || room.state.phase !== PHASE.SETTLE || !room.state.settlement?.matchOver) return;
       room.state = rematchSameRoom(room.state);
       sendState(room);
       pumpAI(room);
       return;
     }
+    // 「继续」= 这一家准备好，不是立刻开下一把；四家全部准备好才发牌。
+    if (msg.type === 'rematch') {
+      const room = roomOf(playerId);
+      if (!room || room.state.phase !== PHASE.SETTLE) return;
+      const seat = findSeat(room, playerId);
+      if (seat < 0) return;
+      room.state = markRematchReady(room.state, seat);
+      // 房间里的 AI 座位无需点击，视为已准备。
+      for (let i = 0; i < 4; i++) {
+        if (room.state.seats[i]?.isAI) room.state.rematchReady[i] = true;
+      }
+      if (allRematchReady(room.state)) {
+        room.state = rematchSameRoom(room.state);
+        sendState(room);
+        pumpAI(room);
+      } else {
+        sendState(room);
+      }
+      return;
+    }
 
-    if (msg.type === 'dissolve' || msg.type === 'leave_room') {
+    if (msg.type === 'dissolve') {
+      const room = roomOf(playerId);
+      if (!room) {
+        send(ws, { type: 'left' });
+        broadcastLobby();
+        return;
+      }
+      const seat = findSeat(room, playerId);
+      if (seat < 0 || !room.state.seats[seat]?.isHost) {
+        return send(ws, { type: 'error', message: '仅房主可解散房间' });
+      }
+      dissolveRoom(room);
+      return;
+    }
+
+    if (msg.type === 'leave_room') {
       leaveCurrent(playerId);
       send(ws, { type: 'left' });
       broadcastLobby();
@@ -275,11 +358,11 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('close', () => {
-    if (playerId) {
-      leaveCurrent(playerId);
-      sockets.delete(playerId);
-      broadcastLobby();
-    }
+    if (!playerId) return;
+    // A newer connection already owns this playerId; its seat must survive.
+    if (sockets.get(playerId) !== ws) return;
+    scheduleLeave(playerId);
+    broadcastLobby();
   });
 });
 
@@ -290,7 +373,83 @@ function roomOf(playerId) {
   return null;
 }
 
+function cancelLeave(playerId) {
+  const timer = leaveTimers.get(playerId);
+  if (timer) {
+    clearTimeout(timer);
+    leaveTimers.delete(playerId);
+  }
+}
+
+/** Clear the disconnect mark so every client sees that the seat is back. */
+function restoreConnection(playerId) {
+  const room = roomOf(playerId);
+  if (!room) return;
+  const seat = findSeat(room, playerId);
+  if (seat < 0 || !room.state.seats[seat]?.disconnected) return;
+  delete room.state.seats[seat].disconnected;
+  sendState(room);
+}
+
+/** Re-send the authoritative view to a phone that just re-attached its playerId. */
+function resumePlayer(playerId, ws) {
+  const room = roomOf(playerId);
+  if (!room) return send(ws, {type: 'left'});
+  const seat = findSeat(room, playerId);
+  if (seat < 0) return send(ws, {type: 'left'});
+  if (room.state.phase === PHASE.LOBBY) {
+    send(ws, {type: 'room_update', state: room.state, localSeat: seat, resumed: true});
+  } else {
+    room.turnClock ||= createTurnClock();
+    syncTurnClock(room.state, room.turnClock);
+    send(ws, {type: 'game_state', state: publicState(room.state, seat), localSeat: seat, resumed: true});
+  }
+}
+
+/** Hold the seat during a short mobile disconnect instead of removing it. */
+function scheduleLeave(playerId) {
+  cancelLeave(playerId);
+  const room = roomOf(playerId);
+  if (!room) {
+    sockets.delete(playerId);
+    return;
+  }
+  const seat = findSeat(room, playerId);
+  if (seat < 0 || !room.state.seats[seat]) {
+    sockets.delete(playerId);
+    return;
+  }
+  room.state.seats[seat].disconnected = true;
+  sendState(room);
+  const grace = room.state.phase === PHASE.LOBBY ? LOBBY_GRACE_MS : RECONNECT_GRACE_MS;
+  const timer = setTimeout(() => {
+    leaveTimers.delete(playerId);
+    const current = sockets.get(playerId);
+    if (current && current.readyState === 1) return; // it reconnected in time
+    const stillRoom = roomOf(playerId);
+    leaveCurrent(playerId);
+    sockets.delete(playerId);
+    broadcastLobby();
+    if (stillRoom && rooms.has(stillRoom.id)) sendState(stillRoom);
+  }, grace);
+  leaveTimers.set(playerId, timer);
+}
+
+/** Host-only hard reset: every human goes back to the lobby so a stuck game can be restarted. */
+function dissolveRoom(room) {
+  clearTimeout(room.aiTimer);
+  rooms.delete(room.id);
+  for (const pid of room.seatPlayers.values()) {
+    cancelLeave(pid);
+    const ws = sockets.get(pid);
+    if (ws && ws.readyState === 1) send(ws, { type: 'left', reason: 'dissolved' });
+  }
+  room.seatPlayers.clear();
+  broadcastLobby();
+}
+
 function leaveCurrent(playerId) {
+  cancelLeave(playerId);
   const room = roomOf(playerId);
   if (!room) return;
   const seat = findSeat(room, playerId);
