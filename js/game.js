@@ -3,7 +3,7 @@
  */
 
 import {
-  createDeck, shuffle, deal, isWild, isLevelCard, sortHand, displayRank, cardLabel, RANKS, RANK_VALUE, weakestHandSeat, hasDoubleBigJoker,
+  createDeck, shuffle, deal, isWild, isLevelCard, sortHand, displayRank, RANKS, RANK_VALUE, weakestHandSeat, hasDoubleBigJoker,
   isLegalTributeCard, isLegalReturnTributeCard,
 } from './cards.js';
 import {
@@ -477,9 +477,6 @@ export function submitTribute(state, fromSeat, cardId) {
   step.card = card;
   s.arranged[fromSeat] = defaultArrange(s.hands[fromSeat], s.bankLevel);
   s.arranged[step.to] = defaultArrange(s.hands[step.to], s.bankLevel);
-  // 收牌方的新牌在动画放行前由 pendingGainIds 挡住。
-  recordCardEffect(s, {kind: 'transfer', seat: fromSeat, targetSeat: step.to,
-    cards: [card], label: '进贡 ' + cardLabel(card)});
 
   maybeFinishTribute(s);
   if (s.phase === PHASE.TRIBUTE) s.tributeDeadline = Date.now() + TRIBUTE_SECONDS * 1000;
@@ -502,8 +499,6 @@ export function submitReturnTribute(state, fromSeat, cardId) {
   step.card = card;
   s.arranged[fromSeat] = defaultArrange(s.hands[fromSeat], s.bankLevel);
   s.arranged[step.to] = defaultArrange(s.hands[step.to], s.bankLevel);
-  recordCardEffect(s, {kind: 'transfer', seat: fromSeat, targetSeat: step.to,
-    cards: [card], label: '还贡 ' + cardLabel(card)});
 
   s = maybeFinishReturn(s);
   return { state: s, error: null };

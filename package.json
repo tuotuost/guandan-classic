@@ -7,8 +7,10 @@
   "scripts": {
     "start": "node server/server.js",
     "server": "node server/server.js",
-    "test": "npm run test:ai",
+    "test": "npm run test:ai && npm run test:fullhouse && npm run test:tribute",
     "test:ai": "node scripts/ai-smoke.mjs",
+    "test:fullhouse": "node scripts/fullhouse-smoke.mjs",
+    "test:tribute": "node scripts/tribute-smoke.mjs",
     "test:name:lan": "node scripts/name-lan-smoke.mjs"
   },
   "dependencies": {

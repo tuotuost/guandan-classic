@@ -353,13 +353,24 @@ function tryFullHouse(cards, levelRank) {
       { triple: a, pair: b, need: (3 - ca) + (2 - cb) },
       { triple: b, pair: a, need: (3 - cb) + (2 - ca) },
     ];
+    const valid = [];
     for (const opt of options) {
       if (opt.need === w && 3 - count[opt.triple] <= w && count[opt.triple] <= 3 && count[opt.pair] <= 2) {
         if (count[opt.triple] + Math.min(w, 3 - count[opt.triple]) >= 3 &&
             count[opt.pair] + (w - Math.max(0, 3 - count[opt.triple])) >= 2) {
-          return { triple: opt.triple, pair: opt.pair };
+          valid.push({ triple: opt.triple, pair: opt.pair });
         }
       }
+    }
+    if (valid.length) {
+      // 逢人配可当任意牌，同一手牌常能组成两种三带二（如 2♥+AA+1010
+      // 既可以是 AAA 带 1010，也可以是 101010 带 AA）。按掼蛋口径取三条牌力最大的那种。
+      // 不能依赖 Object.keys 顺序：整数型键 '10' 会排在 'A' 前面，否则 AAA1010 会被
+      // 误判成 101010AA，压不住 KKK88。
+      valid.sort((x, y) =>
+        singleStrength(y.triple, levelRank, y.triple === levelRank) -
+        singleStrength(x.triple, levelRank, x.triple === levelRank));
+      return valid[0];
     }
     // simpler: ca+cb+w=5, form 3+2
     if (ca + cb + w === 5) {
